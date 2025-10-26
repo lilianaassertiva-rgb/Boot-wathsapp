@@ -635,8 +635,8 @@ export class BaileysStartupService extends ChannelStartupService {
       retryRequestDelayMs: 350,
       maxMsgRetryCount: 4,
       fireInitQueries: true,
-      connectTimeoutMs: 30_000,
-      keepAliveIntervalMs: 30_000,
+      connectTimeoutMs: 60_000,
+      keepAliveIntervalMs: 5_000, // Reduced to 5s to prevent WebSocket timeout in production
       qrTimeout: 45_000,
       emitOwnEvents: false,
       shouldIgnoreJid: (jid) => {
@@ -1207,7 +1207,7 @@ export class BaileysStartupService extends ChannelStartupService {
           if (
             this.configService.get<Chatwoot>('CHATWOOT').ENABLED &&
             this.localChatwoot?.enabled &&
-            !received.key.id.includes('@broadcast')
+            received.key.remoteJid !== 'status@broadcast'
           ) {
             const chatwootSentMessage = await this.chatwootService.eventWhatsapp(
               Events.MESSAGES_UPSERT,
@@ -1758,6 +1758,11 @@ export class BaileysStartupService extends ChannelStartupService {
 
         if (events['messages.upsert']) {
           const payload = events['messages.upsert'];
+
+          // Log timestamp to diagnose message batching issues
+          this.logger.verbose(
+            `Received ${payload.messages.length} message(s) from WebSocket at ${new Date().toISOString()}`,
+          );
 
           this.messageProcessor.processMessage(payload, settings);
           // this.messageHandle['messages.upsert'](payload, settings);
@@ -3398,7 +3403,7 @@ export class BaileysStartupService extends ChannelStartupService {
 
     if (normalNumbersNotInCache.length > 0) {
       this.logger.verbose(`Checking ${normalNumbersNotInCache.length} numbers via Baileys (not found in cache)`);
-      verify = await this.client.onWhatsApp(...normalNumbersNotInCache);
+      verify = (await this.client.onWhatsApp(...normalNumbersNotInCache)) as any;
     }
 
     const verifiedUsers = await Promise.all(
@@ -4709,7 +4714,7 @@ export class BaileysStartupService extends ChannelStartupService {
   public async baileysGenerateMessageTag() {
     const response = await this.client.generateMessageTag();
 
-    return response;
+    return response || '';
   }
 
   public async baileysSignalRepositoryDecryptMessage(jid: string, type: 'pkmsg' | 'msg', ciphertext: string) {
